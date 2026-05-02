@@ -153,6 +153,32 @@ my %bn_cont = (
         )
     ),
 
+    # datetime with format method names should be 'meth' (non-translatable)
+    (
+        map { ( "datetime,_1,$_" => { 'split' => [ 'datetime', '_1', $_ ], 'type' => 'meth', } ) } (
+            'date_format_full',
+            'date_format_long',
+            'date_format_medium',
+            'date_format_short',
+            'date_format_default',
+            'time_format_full',
+            'time_format_short',
+            'datetime_format_long',
+        )
+    ),
+
+    # datetime with CLDR pattern codes should be 'meth' (non-translatable)
+    'datetime,_1,yMMMM' => {
+        'split' => [ 'datetime', '_1', 'yMMMM' ],
+        'type'  => 'meth',
+    },
+
+    # datetime with translatable format components should be 'basic'
+    q{datetime,_1,yyyy 'at' HH} => {
+        'split' => [ 'datetime', '_1', q{yyyy 'at' HH} ],
+        'type'  => 'basic',
+    },
+
     (
         map { ( "$_,_*" => { 'split' => [ $_, '_*', ], 'type' => 'complex', } ) } (
             'boolean',
@@ -181,6 +207,30 @@ my %bn_cont = (
             'abbr',
             'acronym',
         )
+    ),
+
+    # Incomplete bracket notation: missing text arg should not warn
+    (
+        map {
+            (
+                "output,$_" => {
+                    'split' => [ 'output', $_ ],
+                    'type'  => 'basic',
+                },
+            )
+        } ( 'strong', 'em', 'underline', 'img', 'abbr', 'acronym' )
+    ),
+
+    # Incomplete img/abbr/acronym: only one text arg instead of two
+    (
+        map {
+            (
+                "output,$_,_1" => {
+                    'split' => [ 'output', $_, '_1' ],
+                    'type'  => 'basic',
+                },
+            )
+        } ( 'img', 'abbr', 'acronym' )
     ),
 );
 

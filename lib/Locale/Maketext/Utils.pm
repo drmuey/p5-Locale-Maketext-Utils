@@ -5,8 +5,8 @@ package Locale::Maketext::Utils;
 # use warnings;
 $Locale::Maketext::Utils::VERSION = '0.43';
 
-use Locale::Maketext 1.21 ();
-use Locales 0.26          ();
+use Locale::Maketext 1.23 ();
+use Locales 0.32          ();
 use Locales::DB::CharacterOrientation::Tiny ();
 use Locales::DB::LocaleDisplayPattern::Tiny ();
 
@@ -247,10 +247,8 @@ sub langtag_is_loadable {
     my ( $lh, $wants_tag ) = @_;
     $wants_tag = Locale::Maketext::language_tag($wants_tag);
 
-    # why doesn't this work ?
-    # no strict 'refs';
-    # my $tag_obj = ${ $lh->get_base_class() }->get_handle( $wants_tag );
-    my $tag_obj = eval $lh->get_base_class() . q{->get_handle( $wants_tag );};
+    my $base_class = $lh->get_base_class();
+    my $tag_obj    = $base_class->get_handle($wants_tag);
 
     my $has_tag = $tag_obj->language_tag();
     return $wants_tag eq $has_tag ? $tag_obj : 0;
@@ -882,18 +880,25 @@ sub is_future {
         }
         $current_type ||= 'hour';
 
-        if ( $current_type eq 'day' ) {
+        my $now = DateTime->now( 'time_zone' => $dt->time_zone() );
 
-            # TODO implement
+        if ( $current_type eq 'day' ) {
+            if ( $dt->year() == $now->year() && $dt->month() == $now->month() && $dt->day() == $now->day() ) {
+                return $current;
+            }
         }
         elsif ( $current_type eq 'minute' ) {
-
-            # TODO implement
+            if ( $dt->clone()->truncate( 'to' => 'minute' )->epoch() == $now->clone()->truncate( 'to' => 'minute' )->epoch() ) {
+                return $current;
+            }
         }
         else {
-
-            # TODO implement
+            if ( $dt->clone()->truncate( 'to' => 'hour' )->epoch() == $now->clone()->truncate( 'to' => 'hour' )->epoch() ) {
+                return $current;
+            }
         }
+
+        $dt = $dt->epoch();
     }
 
     return ref $dt ? $dt->epoch() : $dt > time() ? $future : $past;
@@ -1267,13 +1272,24 @@ sub output_class {
 
     # my $class_str = join(' ', @classes); # in case $" is hosed?
     # TODO maybe: use @classes to get ANSI color map of some sort
-    return $lh->context_is_ansi() ? "\e[1m$string\e[0m" : qq{<span class="@classes">$string</span>};
+    my $safe_classes = __encode_attr(join(' ', @classes));
+    return $lh->context_is_ansi() ? "\e[1m$string\e[0m" : qq{<span class="$safe_classes">$string</span>};
 }
 
 sub output_asis_for_tests {
     my ( $lh, $string ) = @_;
     $string = __proc_string_with_embedded_under_vars( $string, 1 );
     return $string;
+}
+
+sub __encode_attr {
+    my ($val) = @_;
+    return '' if !defined $val;
+    $val =~ s/&/&amp;/g;
+    $val =~ s/"/&quot;/g;
+    $val =~ s/</&lt;/g;
+    $val =~ s/>/&gt;/g;
+    return $val;
 }
 
 sub __make_attr_str_from_ar {
@@ -1305,7 +1321,7 @@ sub __make_attr_str_from_ar {
             $did_addin->{$atr}++;
         }
 
-        $attr .= qq{ $atr="$val"};
+        $attr .= qq{ $atr="} . __encode_attr($val) . qq{"};
         $idx++;
     }
 
@@ -1316,13 +1332,13 @@ sub __make_attr_str_from_ar {
                 $general_hr->{$k} = "$addin->{$k} $general_hr->{$k}";
                 $did_addin->{$k}++;
             }
-            $attr .= qq{ $k="$general_hr->{$k}"};
+            $attr .= qq{ $k="} . __encode_attr($general_hr->{$k}) . qq{"};
         }
     }
 
     for my $r ( keys %{$addin} ) {
         if ( !exists $did_addin->{$r} ) {
-            $attr .= qq{ $r="$addin->{$r}"};
+            $attr .= qq{ $r="} . __encode_attr($addin->{$r}) . qq{"};
         }
     }
 
@@ -1362,14 +1378,14 @@ sub output_img {
     return $alt if !$lh->context_is_html();
 
     my $attr = __make_attr_str_from_ar( \@attrs, { 'alt' => 1, 'src' => 1 } );
-    return qq{<img src="$src" alt="$alt"$attr/>};
+    return qq{<img src="} . __encode_attr($src) . qq{" alt="} . __encode_attr($alt) . qq{"$attr/>};
 }
 
 sub output_abbr {
     my ( $lh, $abbr, $full, @attrs ) = @_;
     return !$lh->context_is_html()
       ? "$abbr ($full)"
-      : qq{<abbr title="$full"} . __make_attr_str_from_ar( \@attrs, { 'title' => 1 } ) . qq{>$abbr</abbr>};
+      : qq{<abbr title="} . __encode_attr($full) . qq{"} . __make_attr_str_from_ar( \@attrs, { 'title' => 1 } ) . qq{>$abbr</abbr>};
 }
 
 sub output_acronym {
@@ -1378,7 +1394,7 @@ sub output_acronym {
     # ala bootstrap: class="initialism"
     return !$lh->context_is_html()
       ? "$acronym ($full)"
-      : qq{<abbr title="$full"} . __make_attr_str_from_ar( \@attrs, { 'title' => 1 }, { 'class' => 'initialism' } ) . qq{>$acronym</abbr>};
+      : qq{<abbr title="} . __encode_attr($full) . qq{"} . __make_attr_str_from_ar( \@attrs, { 'title' => 1 }, { 'class' => 'initialism' } ) . qq{>$acronym</abbr>};
 }
 
 sub output_sup {
@@ -1470,8 +1486,9 @@ sub output_url {
             }
         );
 
+        my $safe_url = __encode_attr($url);
         $return = exists $output_config{'_type'}
-          && $output_config{'_type'} eq 'offsite' ? qq{<a$attr target="_blank" class="offsite" href="$url">$output_config{'html'}</a>} : qq{<a$attr href="$url">$output_config{'html'}</a>};
+          && $output_config{'_type'} eq 'offsite' ? qq{<a$attr target="_blank" class="offsite" href="$safe_url">$output_config{'html'}</a>} : qq{<a$attr href="$safe_url">$output_config{'html'}</a>};
     }
 
     return $return;

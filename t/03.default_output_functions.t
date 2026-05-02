@@ -1,4 +1,4 @@
-use Test::More tests => 197;
+use Test::More tests => 207;
 use Test::Warn;
 
 BEGIN {
@@ -12,13 +12,23 @@ my %context = ( 'plain' => '', 'ansi' => '', 'html' => '' );
 
 my $lh = MyTestLocale->get_handle('en');
 
+# Net::IDN::Encode::domain_to_unicode() can SIGSEGV on certain Perl/XS
+# combinations (e.g. Net::IDN::Encode 2.500 + Perl 5.42).  Probe it in a
+# subprocess so we can skip the decode tests gracefully instead of crashing
+# the entire test file.
+my $decode_puny_ok = !system( $^X, '-e',
+    'use Net::IDN::Encode qw(domain_to_unicode); domain_to_unicode("xn--nxasmq6b")' );
+
 my $bytes = "jalape\xc3\xb1o.b\xc3\xbcrn";    # explicitly be a bytes string (jalapeño.bürn)
 my $punyd = 'xn--jalapeo-9za.xn--brn-hoa';
 
 is( $lh->output_encode_puny($bytes), $punyd, "domain: unicode to punycode" );
 is( $lh->output_encode_puny($punyd), $punyd, "domain: punycode to punycode does not re-encode" );
-is( $lh->output_decode_puny($punyd), $bytes, "domain: punycode to unicode" );
-is( $lh->output_decode_puny($bytes), $bytes, "domain: unicode to unicode does not re-encode" );
+SKIP: {
+    skip "Net::IDN::Encode::domain_to_unicode() crashes on this perl", 2 unless $decode_puny_ok;
+    is( $lh->output_decode_puny($punyd), $bytes, "domain: punycode to unicode" );
+    is( $lh->output_decode_puny($bytes), $bytes, "domain: unicode to unicode does not re-encode" );
+}
 
 my $local = "caf\xc3\xa9";                    # explicitly be a bytes string (café)
 my $punyl = "xn--caf-dma";
@@ -27,8 +37,11 @@ for my $at_sign ( '@', "\xef\xbc\xa0", "\xef\xb9\xab" ) {
     diag "Starting $at_sign ($hex)";
     is( $lh->output_encode_puny("$local$at_sign$bytes"), "$punyl\@$punyd",       "email($at_sign): unicode to punycode" );
     is( $lh->output_encode_puny("$punyl\@$punyd"),       "$punyl\@$punyd",       "email($at_sign): punycode to punycode does not re-encode" );
-    is( $lh->output_decode_puny("$punyl\@$punyd"),       "$local\@$bytes",       "email($at_sign): punycode to unicode" );
-    is( $lh->output_decode_puny("$local$at_sign$bytes"), "$local$at_sign$bytes", "email($at_sign): unicode to unicode does not re-encode" );
+    SKIP: {
+        skip "Net::IDN::Encode::domain_to_unicode() crashes on this perl", 2 unless $decode_puny_ok;
+        is( $lh->output_decode_puny("$punyl\@$punyd"),       "$local\@$bytes",       "email($at_sign): punycode to unicode" );
+        is( $lh->output_decode_puny("$local$at_sign$bytes"), "$local$at_sign$bytes", "email($at_sign): unicode to unicode does not re-encode" );
+    }
 }
 
 # TODO: test decode error (much harder to trip …)
@@ -233,6 +246,18 @@ is( $lh->maketext( "[output,url,_1,I AM TEXT,_2]", "http://search.cpan.org", { "
 is( $lh->maketext( "[output,url,_1,_2]", "http://search.cpan.org", "what am i" ), '<a href="http://search.cpan.org">what am i</a>', "output,url-trailing-var ambiguity: no link text, end var (indicated caller mistake, pass a hash!)" );
 is( $lh->maketext( "[output,url,_1,_2]", "http://search.cpan.org", { "attr_x" => "what am i" } ), '<a attr_x="what am i" href="http://search.cpan.org">http://search.cpan.org</a>', "output,url-trailing-var ambiguity: no link text, end hash" );
 is( $lh->maketext( "[output,url,_1,I AM TEXT]", "http://search.cpan.org", "what am i" ), '<a href="http://search.cpan.org">I AM TEXT</a>', "output,url-trailing-var ambiguity: end link test" );
+
+# attribute value HTML encoding (GitHub issue #3)
+is( $lh->maketext('[output,inline,text,title,a"b]'), '<span title="a&quot;b">text</span>', 'attribute value: double quote is encoded' );
+is( $lh->maketext('[output,inline,text,title,a&b]'), '<span title="a&amp;b">text</span>', 'attribute value: ampersand is encoded' );
+is( $lh->maketext('[output,inline,text,title,a<b]'), '<span title="a&lt;b">text</span>', 'attribute value: less-than is encoded' );
+is( $lh->maketext('[output,inline,text,title,a>b]'), '<span title="a&gt;b">text</span>', 'attribute value: greater-than is encoded' );
+is( $lh->maketext( '[output,inline,text,_1]', { title => 'a"b' } ), '<span title="a&quot;b">text</span>', 'hashref attribute value: double quote is encoded' );
+is( $lh->maketext('[output,abbr,AB,A & B]'), '<abbr title="A &amp; B">AB</abbr>', 'output abbr() title: ampersand is encoded' );
+is( $lh->maketext('[output,acronym,AB,A & B]'), '<abbr title="A &amp; B" class="initialism">AB</abbr>', 'output acronym() title: ampersand is encoded' );
+is( $lh->maketext('[output,img,src"x,alt"y]'), '<img src="src&quot;x" alt="alt&quot;y"/>', 'output img() src/alt: double quote is encoded' );
+is( $lh->maketext('[output,url,http://x?a=1&b=2,Link Text]'), '<a href="http://x?a=1&amp;b=2">Link Text</a>', 'output url() href: ampersand is encoded' );
+is( $lh->maketext('[output,class,text,my"class]'), '<span class="my&quot;class">text</span>', 'output class(): double quote in class is encoded' );
 
 #### context ##
 

@@ -1,4 +1,4 @@
-use Test::More tests => 650 + 1;
+use Test::More tests => 693 + 1;
 use Test::NoWarnings;    # + 1
 
 BEGIN {
@@ -48,6 +48,14 @@ our %global_filter_warnings = (
     );
 }
 
+# Regression: WhiteSpace filter must collapse ALL runs of multiple spaces, not just the first
+{
+    my $ws_only = Locale::Maketext::Utils::Phrase::Norm->new_source( 'WhiteSpace', { 'run_extra_filters' => 1, 'skip_defaults_when_given_filters' => 1 } );
+    my $res = $ws_only->normalize("Hello  world  foo.");
+    is( $res->get_aggregate_result(), "Hello world foo.", "WhiteSpace: multiple groups of double-spaces all collapsed" );
+    is( $res->get_violation_count(), 1, "WhiteSpace: one 'Multiple internal white space' violation" );
+}
+
 run_32_tests(
     'filter_name' => 'NonBytesStr',
     'filter_pos'  => 0,
@@ -77,10 +85,7 @@ run_32_tests(
     },
     'all_warnings' => {
         'special' => [],
-        'default' => [
-            'consider if, instead of using a straight apostrophe, using ‘’ for single quoting and ’ for an apostrophe is the right thing here (i.e. instead of bracket notation)',
-            'consider if, instead of using straight double quotes, using “” is the right thing here (i.e. instead of bracket notation)',
-        ],
+        'default' => [],    # warnings from Markup suppressed when violations exist (rt#2)
     },
     'filter_violations' => {
         'special' => [
@@ -159,25 +164,18 @@ run_32_tests(
         'default' => undef,    # undef means "same as special"
     },
     'all_warnings' => {
-        'default' => [
-            'consider if, instead of using a straight apostrophe, using ‘’ for single quoting and ’ for an apostrophe is the right thing here (i.e. instead of bracket notation)',
-            'consider if, instead of using straight double quotes, using “” is the right thing here (i.e. instead of bracket notation)',
-        ],
+        'default' => [],    # suppressed: warnings hidden when violations exist (rt#2)
         'special' => undef,    # undef means "same as default"
     },
     'filter_violations' => undef,    # undef means "same as all_violations"
     'filter_warnings'   => {
-        'default' => [
-            'consider if, instead of using a straight apostrophe, using ‘’ for single quoting and ’ for an apostrophe is the right thing here (i.e. instead of bracket notation)',
-            'consider if, instead of using straight double quotes, using “” is the right thing here (i.e. instead of bracket notation)',
-        ],
+        'default' => [],    # suppressed: warnings hidden when violations exist (rt#2)
         'special' => undef,          # undef means "same as default"
     },
     'return_value' => {
-        'special' => [ 0, 1,                             2, 1 ],
+        'special' => [ 0, 1,                             0, 1 ],
         'default' => undef, # undef means "same as special"
-    },
-    'diag' => 0,
+    },'diag' => 0,
 );
 {
     my $ell = Locale::Maketext::Utils::Phrase::Norm->new_source( 'Ellipsis', { 'run_extra_filters' => 1, 'skip_defaults_when_given_filters' => 1 } );
@@ -295,15 +293,40 @@ run_32_tests(
     );
 }
 
-# all phrase:
+# all phrase: non-translatable (meth type) → violation
 run_32_tests(
     'filter_name'    => 'Consider',
     'filter_pos'     => 8,
     'original'       => '[comment,this is a an “all BN” phrase]',
-    'modified'       => '[comment,this is a an “all BN” phrase][comment,does this phrase really need to be entirely bracket notation?]',
+    'modified'       => '[comment,this is a an “all BN” phrase][comment,entire phrase is non-translatable bracket notation!]',
+    'all_violations' => {
+        'special' => [
+            'Entire phrase is non-translatable bracket notation',
+        ],
+        'default' => undef,    # undef means “same as special”
+    },
+    'all_warnings' => {
+        'special' => [],
+        'default' => undef,
+    },
+    'filter_violations' => undef,    # undef means “same as all_violations”
+    'filter_warnings'   => undef,    # undef means “same as all_warnings”
+    'return_value'      => {
+        'special' => [ 0, 1,                             0, 1 ],
+        'default' => undef, # undef means “same as special”
+    },
+    'diag' => 0,
+);
+
+# all phrase: has translatable parts (basic type) → still a warning
+run_32_tests(
+    'filter_name'    => 'Consider',
+    'filter_pos'     => 8,
+    'original'       => '[output,strong,Whatever]',
+    'modified'       => '[output,strong,Whatever][comment,does this phrase really need to be entirely bracket notation?]',
     'all_violations' => {
         'special' => [],
-        'default' => undef,    # undef means "same as special"
+        'default' => undef,    # undef means “same as special”
     },
     'all_warnings' => {
         'default' => [
@@ -311,11 +334,11 @@ run_32_tests(
         ],
         'special' => undef,
     },
-    'filter_violations' => undef,    # undef means "same as all_violations"
-    'filter_warnings'   => undef,    # undef means "same as all_warnings"
+    'filter_violations' => undef,    # undef means “same as all_violations”
+    'filter_warnings'   => undef,    # undef means “same as all_warnings”
     'return_value'      => {
         'special' => [ -1, 0,                             1, 1 ],
-        'default' => undef, # undef means "same as special"
+        'default' => undef, # undef means “same as special”
     },
     'get_status_is_warnings' => 1,
     'diag'                   => 0,
@@ -605,6 +628,13 @@ ok( !$valid->filters_modify_string(), "valid end …: RES filters_modify_string(
 is( $valid->get_warning_count(),   0, "valid end …: RES get_warning_count()" );
 is( $valid->get_violation_count(), 0, "valid end …: RES get_violation_count()" );
 
+# [output,url] with no URL argument should not trigger uninitialized warnings
+$valid = $norm->normalize("Click [output,url] here.");
+ok( $valid->get_status(),             "output,url no args: RES get_status()" );
+ok( !$valid->filters_modify_string(), "output,url no args: RES filters_modify_string()" );
+is( $valid->get_warning_count(),   0, "output,url no args: RES get_warning_count()" );
+is( $valid->get_violation_count(), 0, "output,url no args: RES get_violation_count()" );
+
 # specific case test #
 my %test_case = (
     '“[_1]” is blah blah blah.' => 'allow for beginning quoted value',
@@ -612,6 +642,7 @@ my %test_case = (
     'X ([_1]) Y.'                   => 'parens BV',
     'X (Y [_1]) Z.'                 => 'parens end BV',
     'X ([_1] Y) Z.'                 => 'parens start BV',
+    'This is a deluxe feature.'     => 'no false positive on deluxe (GH #8)',
 );
 for my $str ( sort keys %test_case ) {
     $valid = $norm->normalize($str);
@@ -654,6 +685,13 @@ ok( !$is_title_case->('Last login from'),                            'title case
     $norm->normalize('Y[_1]');      # uninit value $after
     warn "foo\n";
     is_deeply( \@w, [ ["foo\n"] ], 'uninit value $begin/$end does not happen' );
+}
+
+{
+    # Test that multiple separated grapheme sequences are all detected (requires /g flag)
+    my $grapheme_norm = Locale::Maketext::Utils::Phrase::Norm->new_source( 'Grapheme', { 'run_extra_filters' => 1, 'skip_defaults_when_given_filters' => 1 } );
+    my $result = $grapheme_norm->normalize('A \xe2\x98\xba B \xe2\x80\xa6 C.');
+    is( $result->get_aggregate_result(), 'A [comment,grapheme “\xe2\x98\xba”] B [comment,grapheme “\xe2\x80\xa6”] C.', 'multiple grapheme sequences all replaced' );
 }
 
 #################

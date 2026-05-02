@@ -89,7 +89,7 @@ sub phrase2struct {
         }
     }
 
-    return if !@struct;
+    Carp::croak("Unbalanced bracket: “$phrase”") if !@struct;
 
     # if the structure rebuilds differently it means unbalanced [ or ] existed in $phrase that were masked out in @struct
     if ( struct2phrase( \@struct ) ne $phrase ) {
@@ -148,7 +148,7 @@ my %meth = (
     },
     'datetime' => sub {
         return 'format has no translatable components' if !$_[0]->[2]    # there is no format (FWIW, 0 is not a valid format)
-          || $_[0]->[2] =~ m/\A(?:date|time|datetime)_format_(:full|long|medium|short|default)\z/    # it is a format method name
+          || $_[0]->[2] =~ m/\A(?:date|time|datetime)_format_(?:full|long|medium|short|default)\z/    # it is a format method name
           || $_[0]->[2] =~ m/\A[GgyYQqMmwWdDEeaAhHKkSszZvVuLFcj]+(?:{[0-9],?([0-9])?})?\z/;          # is only CLDR Pattern codes …
 
         # … i.e. which includes values for format_for() AKA $loc->available_formats(),
@@ -199,6 +199,7 @@ sub _get_attr_hash_from_list {
         next if $i < $skip_to;
         next if $list->[$i] =~ m/\A$bn_var_arg\z/;
 
+        last if $i + 1 > $last_list_idx;
         $attr{ $list->[$i] } = $list->[ $i + 1 ];
         $skip_to = $i + 2;
     }
@@ -225,27 +226,31 @@ sub _get_bn_type_from_list {
 
         if ( $list->[0] eq 'output' ) {
             if ( $list->[1] =~ m/\A(?:underline|strong|em|class|attr|inline|block|sup|sub)\z/ ) {
-                my %attr = _get_attr_hash_from_list( $list, 3 );
+                if ( $len > 2 ) {
+                    my %attr = _get_attr_hash_from_list( $list, 3 );
 
-                if (   $list->[2] =~ m/\A$bn_var_arg\z/
-                    && ( !exists $attr{'title'} || $attr{'title'} =~ m/\A$bn_var_arg\z/ )
-                    && ( !exists $attr{'alt'}   || $attr{'alt'} =~ m/\A$bn_var_arg\z/ ) ) {
-                    return 'basic_var';
+                    if (   $list->[2] =~ m/\A$bn_var_arg\z/
+                        && ( !exists $attr{'title'} || $attr{'title'} =~ m/\A$bn_var_arg\z/ )
+                        && ( !exists $attr{'alt'}   || $attr{'alt'} =~ m/\A$bn_var_arg\z/ ) ) {
+                        return 'basic_var';
+                    }
                 }
             }
 
             # TODO: do url && factor in html/plain attr && add to t/13.phrase_object_precursor_functions.t
             if ( $list->[1] =~ m/\A(?:img|abbr|acronym)\z/ ) {
-                my %attr = _get_attr_hash_from_list( $list, 4 );
+                if ( $len > 3 ) {
+                    my %attr = _get_attr_hash_from_list( $list, 4 );
 
-                # if any of these are true (except maybe $list->[2]) w/ these functions
-                # then the caller is probably doing something wrong, the class/methods
-                # will help find those sort of things better.
-                if (   $list->[2] =~ m/\A$bn_var_arg\z/
-                    && $list->[3] =~ m/\A$bn_var_arg\z/
-                    && ( !exists $attr{'title'} || $attr{'title'} =~ m/\A$bn_var_arg\z/ )
-                    && ( !exists $attr{'alt'}   || $attr{'alt'} =~ m/\A$bn_var_arg\z/ ) ) {
-                    return 'basic_var';
+                    # if any of these are true (except maybe $list->[2]) w/ these functions
+                    # then the caller is probably doing something wrong, the class/methods
+                    # will help find those sort of things better.
+                    if (   $list->[2] =~ m/\A$bn_var_arg\z/
+                        && $list->[3] =~ m/\A$bn_var_arg\z/
+                        && ( !exists $attr{'title'} || $attr{'title'} =~ m/\A$bn_var_arg\z/ )
+                        && ( !exists $attr{'alt'}   || $attr{'alt'} =~ m/\A$bn_var_arg\z/ ) ) {
+                        return 'basic_var';
+                    }
                 }
             }
         }
